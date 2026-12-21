@@ -14887,12 +14887,16 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
     const EXTENSION_MANIFEST_ID = 'st_memory_table';
     const EXTENSION_PATH_CANDIDATES = (function collectExtensionPathCandidates() {
         const out = [];
+        const pushBase = (base) => {
+            if (!base) return;
+            const clean = String(base).split('?')[0].split('#')[0].replace(/\/+$/, '');
+            if (clean && !out.includes(clean)) out.push(clean);
+        };
         const push = (rawUrl) => {
             if (!rawUrl) return;
             const clean = String(rawUrl).split('?')[0].split('#')[0];
             if (!/\/index\.js$/i.test(clean)) return;
-            const base = clean.replace(/\/index\.js$/i, '');
-            if (base && !out.includes(base)) out.push(base);
+            pushBase(clean.replace(/\/index\.js$/i, ''));
         };
 
         // A. 经典 <script> 加载的宿主
@@ -14911,6 +14915,17 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
             for (const entry of entries) {
                 const name = entry && entry.name ? entry.name : '';
                 if (/\/extensions\//i.test(name) && /\/index\.js(\?|$)/i.test(name)) push(name);
+            }
+        } catch (e) { }
+
+        // C. 酒馆给每个扩展插入的样式表 <link href=".../style.css">
+        try {
+            const links = document.getElementsByTagName('link');
+            for (let i = 0; i < links.length; i++) {
+                const href = links[i].getAttribute('href') || '';
+                if (/\/extensions\//i.test(href) && /\/style\.css(\?|$)/i.test(href)) {
+                    pushBase(href.replace(/\/style\.css(\?.*)?$/i, ''));
+                }
             }
         } catch (e) { }
 
