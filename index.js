@@ -14878,28 +14878,75 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
     // ========== 插件启动入口 (动态加载依赖) ==========
     // ========================================================================
 
-    // 🔧 自动获取 index.js 所在的目录路径（终极动态版）
-    function getExtensionPath() {
-        // 遍历脚本标签定位插件路径
-        const scripts = document.getElementsByTagName('script');
-        for (let i = 0; i < scripts.length; i++) {
-            const src = scripts[i].getAttribute('src');
-            if (!src) continue;
+    // 🔧 自动获取 index.js 所在的目录路径（适配 ES module 加载的宿主）
+    // 旧实现靠扫描 <script src> 里有没有 "ST-Memory-Context/index.js"，
+    // 但 TauriTavern / 新版酒馆是用 import() 加载扩展的，页面里根本没有对应的
+    // script 标签，于是路径为空、后续所有 $.getScript 全部 404，表现为
+    // 配置/总结面板提示"未加载，请刷新页面重试"。
+    // 现在改为：收集所有可能的 index.js 地址 → 用 manifest.json 的 id 校验目录。
+    const EXTENSION_MANIFEST_ID = 'st_memory_table';
+    const EXTENSION_PATH_CANDIDATES = (function collectExtensionPathCandidates() {
+        const out = [];
+        const push = (rawUrl) => {
+            if (!rawUrl) return;
+            const clean = String(rawUrl).split('?')[0].split('#')[0];
+            if (!/\/index\.js$/i.test(clean)) return;
+            const base = clean.replace(/\/index\.js$/i, '');
+            if (base && !out.includes(base)) out.push(base);
+        };
 
-            // 只要路径包含插件文件夹名，就认为是它
-            if (src.includes('ST-Memory-Context/index.js')) {
-                return src.replace(/\/index\.js$/i, '').replace(/\\index\.js$/i, '');
+        // A. 经典 <script> 加载的宿主
+        try {
+            if (document.currentScript && document.currentScript.src) push(document.currentScript.src);
+            const scripts = document.getElementsByTagName('script');
+            for (let i = 0; i < scripts.length; i++) {
+                const src = scripts[i].getAttribute('src');
+                if (src && /\/extensions\//i.test(src) && /\/index\.js(\?|$)/i.test(src)) push(src);
             }
-        }
+        } catch (e) { }
 
-        console.error('❌ [Gaigai] 无法定位插件路径，依赖加载将失败！请检查文件夹名称是否为 ST-Memory-Context');
+        // B. ES module 加载的宿主：从 resource timing 里拿到自己的 URL
+        try {
+            const entries = performance.getEntriesByType('resource') || [];
+            for (const entry of entries) {
+                const name = entry && entry.name ? entry.name : '';
+                if (/\/extensions\//i.test(name) && /\/index\.js(\?|$)/i.test(name)) push(name);
+            }
+        } catch (e) { }
+
+        return out.reverse(); // 最近加载的排前面，最可能是自己
+    })();
+
+    // 用 manifest.json 的 id 校验候选目录，避免误认成别的扩展
+    async function resolveExtensionPath() {
+        for (const base of EXTENSION_PATH_CANDIDATES) {
+            try {
+                const res = await fetch(`${base}/manifest.json`, { cache: 'no-store' });
+                if (!res.ok) continue;
+                const manifest = await res.json();
+                if (manifest && manifest.id === EXTENSION_MANIFEST_ID) return base;
+            } catch (e) { }
+        }
         return '';
     }
 
-    const EXTENSION_PATH = getExtensionPath();
-    console.log('📍 [Gaigai] 动态定位插件路径:', EXTENSION_PATH);
+    let EXTENSION_PATH = EXTENSION_PATH_CANDIDATES[0] || '';
 
-    function loadDependencies() {
+    async function loadDependencies() {
+        // 先精确定位自己的目录（ES module 宿主下必须靠 manifest 校验）
+        try {
+            const resolvedPath = await resolveExtensionPath();
+            if (resolvedPath) EXTENSION_PATH = resolvedPath;
+        } catch (e) {
+            console.warn('⚠️ [Loader] 定位插件路径失败:', e);
+        }
+
+        if (!EXTENSION_PATH) {
+            console.error('❌ [Gaigai] 无法定位插件路径，依赖加载将失败！候选目录:', EXTENSION_PATH_CANDIDATES);
+        } else {
+            console.log('📍 [Gaigai] 动态定位插件路径:', EXTENSION_PATH);
+        }
+
         // 确保全局对象存在
         window.Gaigai = window.Gaigai || {};
 
@@ -15040,7 +15087,7 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
                                 });
                         })
                         .fail(function (jqxhr, settings, exception) {
-                            console.error('❌ [Loader] prompt_manager.js 加载失败！请检查文件夹名称是否为 ST-Memory-Context');
+                            console.error('❌ [Loader] prompt_manager.js 加载失败！请检查插件目录是否可访问');
                             console.error(`📍 尝试加载的 URL: ${promptManagerUrl}`);
                             console.error(`📍 HTTP 状态码: ${jqxhr.status}`);
                             console.error(`📍 错误详情:`, exception);
@@ -15177,7 +15224,7 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
     console.log('✅ [核心工具] 已公开给子模块使用（命名空间隔离）');
 
     // 启动加载器（在 window.Gaigai 完全初始化之后）
-    loadDependencies();
+    loadDependencies().catch(err => console.error('❌ [Loader] 依赖加载异常:', err));
 
 
     // ✨✨✨ 重写：关于页 & 更新检查 & 首次弹窗 (颜色修复版) ✨✨✨
