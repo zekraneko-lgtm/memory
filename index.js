@@ -1,5 +1,5 @@
 // ========================================================================
-// 记忆表格 v2.5.0
+// 记忆表格 v2.5.1
 // SillyTavern 记忆管理系统 - 提供表格化记忆、自动总结、批量填表等功能
 // ========================================================================
 (function () {
@@ -16,7 +16,7 @@
     }
     window.GaigaiLoaded = true;
 
-    console.log('🚀 记忆表格 v2.5.0 启动');
+    console.log('🚀 记忆表格 v2.5.1 启动');
 
     // ===== 防止配置被后台同步覆盖的标志 =====
     window.isEditingConfig = false;
@@ -28,14 +28,13 @@
     window.Gaigai.isSwiping = false;
 
     // ==================== 全局常量定义 ====================
-    const V = 'v2.5.0';
+    const V = 'v2.5.1';
     const SK = 'gg_data';              // 数据存储键
     const UK = 'gg_ui';                // UI配置存储键
     const AK = 'gg_api';               // API配置存储键
     const CK = 'gg_config';            // 通用配置存储键
     const CWK = 'gg_col_widths';       // 列宽存储键
     const SMK = 'gg_summarized';       // 已总结行标记存储键
-    const REPO_PATH = 'gaigai315/ST-Memory-Context';  // GitHub仓库路径
 
     // ===== UI主题配置 =====
     let UI = { c: '#dfdcdcff', bc: '#ffffff', tc: '#000000ff', darkMode: false };
@@ -5829,7 +5828,7 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
             <span class="g-ver-tag">v${cleanVer}</span>
             <i id="gai-about-btn" class="fa-solid fa-circle-info"
                style="margin-left:6px; cursor:pointer; opacity:0.8; font-size:14px; transition:all 0.2s;"
-               title="使用说明 & 检查更新"></i>
+               title="使用说明"></i>
         </div>
     `;
 
@@ -5840,12 +5839,6 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
     </div>`;
 
         pop(titleHtml, h);
-
-        checkForUpdates(V.replace(/^v+/i, ''));
-        const lastReadVer = localStorage.getItem('gg_notice_ver');
-        if (lastReadVer !== V) {
-            setTimeout(() => { showAbout(true); }, 300);
-        }
 
         setTimeout(bnd, 100);
 
@@ -7766,15 +7759,21 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
                 raw = window.prompt('输入行号范围，例如 12-50');
             }
             if (raw === null || raw === undefined) return;
-            const cleaned = String(raw).trim().replace(/[～~—–]/g, '-');
-            if (!cleaned) return;
-            const parts = cleaned.split(/[,-，\s]+/).filter(x => x !== '').map(Number);
-            if (!parts.length || parts.some(n => !Number.isFinite(n))) {
-                if (typeof toastr !== 'undefined') toastr.warning('范围格式不对，例如 12-50');
+            // 兼容中文输入法：全角数字/破折号、～、—、「到/至」、空格和逗号都认
+            const cleaned = String(raw).normalize('NFKC').trim()
+                .replace(/第|行|号/g, '')
+                .replace(/[～~〜—–―−‑‐‒﹣－到至]/g, '-');
+            const nums = cleaned.match(/\d+/g) || [];
+            if (nums.length < 1 || nums.length > 2) {
+                if (typeof toastr !== 'undefined') toastr.warning('范围格式不对，例如 12-50（也支持 12到50）');
                 return;
             }
-            const start = Math.trunc(parts[0]);
-            const end = Math.trunc(parts.length >= 2 ? parts[1] : parts[0]);
+            const start = parseInt(nums[0], 10);
+            const end = parseInt(nums.length >= 2 ? nums[1] : nums[0], 10);
+            if (!Number.isFinite(start) || !Number.isFinite(end)) {
+                if (typeof toastr !== 'undefined') toastr.warning('范围格式不对，例如 12-50（也支持 12到50）');
+                return;
+            }
             if (start < 1 || end > sh.r.length || start > end) {
                 if (typeof toastr !== 'undefined') toastr.warning(`行号范围应在 1–${sh.r.length}，且起点不大于终点`);
                 return;
@@ -15801,10 +15800,6 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
     // ✨✨✨ 重写：关于页 & 更新检查 & 首次弹窗 (颜色修复版) ✨✨✨
     function showAbout(isAutoPopup = false) {
         const cleanVer = V.replace(/^v+/i, '');
-        const repoUrl = `https://github.com/${REPO_PATH}`;
-
-        // 检查是否已经勾选过“不再显示”
-        const isChecked = localStorage.getItem('gg_notice_ver') === V;
 
         // 统一使用 #333 作为文字颜色，确保在白色磨砂背景上清晰可见
         const textColor = '#333333';
@@ -15826,9 +15821,6 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
                     <span id="gg_btn_copy_config" style="cursor:pointer; color:var(--g-tc); border-bottom:1px dashed var(--g-tc); transition:opacity 0.2s;" onmouseover="this.style.opacity=0.7" onmouseout="this.style.opacity=1" title="一键复制核心配置信息，方便向作者反馈问题">
                         复制当前配置
                     </span>
-                </div>
-                <div id="update-status" style="background:rgba(0,0,0,0.05); padding:6px; border-radius:4px; font-size:11px; display:flex; align-items:center; justify-content:center; gap:8px; color:var(--g-tc);">
-                    ⏳ 正在连接 GitHub 检查更新...
                 </div>
             </div>
 
@@ -15879,19 +15871,8 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
                     </div>
                 </div>
 
-                <div style="margin-top:15px; font-size:11px; text-align:center; opacity:0.7;">
-                    <a href="${repoUrl}" target="_blank" style="text-decoration:none; color:var(--g-tc); border-bottom:1px dashed var(--g-tc);">
-                       🔗 GitHub 项目主页
-                    </a>
-                </div>
             </div>
 
-            <div style="padding-top:5px; border-top:1px solid rgba(255,255,255,0.2); text-align:right; flex-shrink:0;">
-                <label style="font-size:12px; cursor:pointer; user-select:none; display:inline-flex; align-items:center; gap:6px; color:var(--g-tc); opacity:0.9;">
-                    <input type="checkbox" id="dont-show-again" ${isChecked ? 'checked' : ''}>
-                    不再自动弹出 v${cleanVer} 说明
-                </label>
-            </div>
         </div>`;
 
         $('#gai-about-pop').remove();
@@ -15910,13 +15891,6 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
         $('body').append($o);
 
         setTimeout(() => {
-            $('#dont-show-again').on('change', function () {
-                if ($(this).is(':checked')) {
-                    localStorage.setItem('gg_notice_ver', V);
-                } else {
-                    localStorage.removeItem('gg_notice_ver');
-                }
-            });
             $('#gg_btn_copy_config').on('click', function() {
                 const ctx = m.ctx();
                 const currentFloorCount = (ctx && Array.isArray(ctx.chat)) ? ctx.chat.length : 0;
@@ -16044,74 +16018,9 @@ API模式: ${API_CONFIG.useIndependentAPI ? '独立API (' + providerDisplayName 
                     fallbackCopyTextToClipboard(configText);
                 }
             });
-            checkForUpdates(cleanVer);
         }, 100);
 
         $o.on('click', e => { if (e.target === $o[0]) $o.remove(); });
-    }
-
-
-    async function checkForUpdates(currentVer) {
-        // 1. 获取UI元素
-        const $status = $('#update-status'); // 说明页里的状态文字
-        const $icon = $('#gai-about-btn');     // 标题栏的图标
-
-        try {
-            // 2. 从 GitHub Raw 读取 main 分支的 index.js
-            const rawUrl = `https://raw.githubusercontent.com/${REPO_PATH}/main/index.js`;
-            const response = await fetch(rawUrl, { cache: "no-store" });
-            if (!response.ok) throw new Error('无法连接 GitHub');
-            const text = await response.text();
-            const match = text.match(/const\s+V\s*=\s*['"]v?([\d\.]+)['"]/);
-
-            if (match && match[1]) {
-                const latestVer = match[1];
-                const hasUpdate = compareVersions(latestVer, currentVer) > 0;
-
-                if (hasUpdate) {
-                    // ✨✨✨ 发现新版本：点亮图标 ✨✨✨
-                    $icon.addClass('g-has-update').attr('title', `🚀 发现新版本: v${latestVer} (点击查看)`);
-
-                    // 如果说明页正打开着，也更新里面的文字
-                    if ($status.length > 0) {
-                        $status.html(`
-                            <div style="color:#d32f2f; font-weight:bold;">
-                                ⬆️ 发现新版本: v${latestVer} (请手动更新)
-                            </div>
-                            <div style="font-size:10px; color:var(--g-tc); opacity:0.8; margin-top:4px;">
-                                由于网络环境差异，请前往 GitHub 下载或使用 git pull 更新
-                            </div>
-                        `);
-                    }
-                } else {
-                    // 没有新版本
-                    $icon.removeClass('g-has-update').attr('title', '使用说明 & 检查更新'); // 移除红点
-
-                    if ($status.length > 0) {
-                        $status.html(`<div style="color:#28a745; font-weight:bold;">✅ 当前已是最新版本</div>`);
-                    }
-                }
-            }
-        } catch (e) {
-            console.warn('自动更新检查失败:', e);
-            if ($status.length > 0) {
-                $status.html(`<div style="color:#ff9800;">⚠️ 检查失败: ${e.message}</div>`);
-            }
-        }
-    }
-
-    // 版本号比较辅助函数 (1.2.0 > 1.1.9)
-    // ✨✨✨ 修复：加上 function 关键字 ✨✨✨
-    function compareVersions(v1, v2) {
-        const p1 = v1.split('.').map(Number);
-        const p2 = v2.split('.').map(Number);
-        for (let i = 0; i < Math.max(p1.length, p2.length); i++) {
-            const n1 = p1[i] || 0;
-            const n2 = p2[i] || 0;
-            if (n1 > n2) return 1;
-            if (n1 < n2) return -1;
-        }
-        return 0;
     }
 
 })();
