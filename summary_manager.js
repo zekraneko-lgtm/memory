@@ -644,6 +644,115 @@
          * 显示总结控制台UI界面
          */
         showUI() {
+            return this.showSelfUseBigSummaryUI();
+        }
+
+        // 自用版：总结按钮只保留“手动大总结”
+        showSelfUseBigSummaryUI() {
+            const self = this;
+            const m = window.Gaigai.m;
+            const config = window.Gaigai.config;
+            const C = window.Gaigai.config_obj;
+            const UI = window.Gaigai.ui || { tc: '#000' };
+            const ctx = m.ctx();
+            const totalCount = ctx && ctx.chat ? ctx.chat.length : 0;
+            const lastBig = parseInt(config.lastBigSummaryIndex, 10) || 0;
+            const interval = parseInt(C.autoBigSummaryFloor, 10) || 100;
+            const startDefault = Math.max(0, Math.min(lastBig, totalCount));
+            const endDefault = Math.min(totalCount, startDefault + interval);
+
+            const h = `
+                <div class="g-p" style="display:flex; flex-direction:column; gap:12px; color:${UI.tc};">
+                    <div style="background:rgba(255,193,7,0.1); border:1px solid rgba(255,193,7,0.3); border-radius:6px; padding:12px;">
+                        <div style="font-size:12px; line-height:1.7;">
+                            📍 当前聊天: <strong>${totalCount}</strong> 层<br>
+                            📚 大总结指针: <strong>${lastBig}</strong><br>
+                            ⏱️ 自动大总结: ${C.autoBigSummary ? `开启，每 ${interval} 层` : '关闭'}
+                        </div>
+                    </div>
+                    <div style="font-size:12px; line-height:1.5; opacity:0.8;">
+                        手动填起止楼层后执行。起止按聊天消息索引（0 开始，含起点、不含终点）。
+                    </div>
+                    <div style="display:flex; gap:8px; align-items:center;">
+                        <label style="font-size:11px;">起始</label>
+                        <input type="number" id="gg_big_manual_start" min="0" max="${totalCount}" value="${startDefault}" style="flex:1; padding:6px; border-radius:4px;">
+                        <label style="font-size:11px;">结束</label>
+                        <input type="number" id="gg_big_manual_end" min="1" max="${totalCount}" value="${endDefault}" style="flex:1; padding:6px; border-radius:4px;">
+                    </div>
+                    <button id="gg_big_manual_run" style="padding:12px; border:none; border-radius:6px; background:#ff9800; color:#fff; font-weight:700; cursor:pointer;">🚀 开始手动大总结</button>
+                    <div id="gg_big_manual_status" style="font-size:11px; min-height:18px; opacity:0.8; text-align:center;"></div>
+                    <hr style="border:0; border-top:1px dashed rgba(0,0,0,0.15);">
+                    <div style="font-size:12px; font-weight:600;">指针修正</div>
+                    <div style="display:flex; gap:8px;">
+                        <input type="number" id="gg_big_pointer_fix" min="0" max="${totalCount}" value="${lastBig}" style="flex:1; padding:6px; border-radius:4px;">
+                        <button id="gg_big_pointer_save" style="padding:6px 16px; border:none; border-radius:4px; background:#2196f3; color:#fff; cursor:pointer;">修正</button>
+                    </div>
+                    <div style="font-size:10px; opacity:0.65; line-height:1.5;">
+                        成功后会自动：隐藏这次覆盖的小总结、只留最近 5 条大总结、后台同步并向量化。
+                    </div>
+                </div>`;
+
+            window.Gaigai.pop('📚 手动大总结', h, true);
+
+            setTimeout(() => {
+                $('#gg_big_manual_run').off('click').on('click', async function () {
+                    const start = parseInt($('#gg_big_manual_start').val(), 10);
+                    const end = parseInt($('#gg_big_manual_end').val(), 10);
+                    const $status = $('#gg_big_manual_status');
+                    if (!Number.isInteger(start) || !Number.isInteger(end)) {
+                        await window.Gaigai.customAlert('请输入有效的起止楼层。', '提示');
+                        return;
+                    }
+                    if (start < 0 || end > totalCount || start >= end) {
+                        await window.Gaigai.customAlert(`范围无效：请输入 0 ≤ 起始 < 结束 ≤ ${totalCount}。`, '提示');
+                        return;
+                    }
+                    if (window.Gaigai.isBigSummaryRunning || window.isSummarizing) {
+                        await window.Gaigai.customAlert('已有总结任务在运行，请稍后再试。', '提示');
+                        return;
+                    }
+                    const ok = await window.Gaigai.customConfirm(`确定对第 ${start} 到 ${end} 层执行手动大总结？\n\n结束后会自动处理显隐并后台向量化。`, '确认大总结');
+                    if (!ok) return;
+
+                    const $btn = $(this);
+                    const oldText = $btn.text();
+                    $btn.prop('disabled', true).text('⏳ 大总结中...');
+                    $status.text('正在总结，请稍候...');
+                    try {
+                        await self.runBigSummary(start, end, { fromManual: true });
+                        const newLast = parseInt(window.Gaigai.config.lastBigSummaryIndex, 10) || 0;
+                        $('#gg_big_pointer_fix').val(newLast);
+                        $status.text(newLast >= end
+                            ? `已完成 ${start}-${end}（详细结果请看提示/日志）`
+                            : `未完成 ${start}-${end}，请查看提示或日志`);
+                    } catch (e) {
+                        console.error('❌ [手动大总结] 失败:', e);
+                        $status.text('执行失败，详见日志。');
+                        await window.Gaigai.customAlert('大总结失败：' + (e.message || e), '错误');
+                    } finally {
+                        $btn.prop('disabled', false).text(oldText);
+                    }
+                });
+
+                $('#gg_big_pointer_save').off('click').on('click', async function () {
+                    const val = parseInt($('#gg_big_pointer_fix').val(), 10);
+                    if (!Number.isInteger(val) || val < 0 || val > totalCount) {
+                        await window.Gaigai.customAlert(`指针必须在 0 到 ${totalCount} 之间。`, '提示');
+                        return;
+                    }
+                    window.Gaigai.config.lastBigSummaryIndex = val;
+                    try { localStorage.setItem('gg_api', JSON.stringify(window.Gaigai.config)); } catch (e) { }
+                    try { m.save(false, true); } catch (e) { }
+                    if (typeof window.Gaigai.saveAllSettingsToCloud === 'function') {
+                        window.Gaigai.saveAllSettingsToCloud().catch(() => { });
+                    }
+                    if (typeof toastr !== 'undefined') toastr.success(`大总结指针已更新为 ${val}`, '更新成功');
+                    $('#gg_big_manual_status').text(`大总结指针已更新为 ${val}`);
+                });
+            }, 60);
+        }
+
+        showLegacyUI() {
             const m = window.Gaigai.m;
             const UI = window.Gaigai.ui;
             const ctx = m.ctx();
@@ -2188,7 +2297,7 @@
          * @param {number} start - 起始楼层
          * @param {number} end - 结束楼层
          */
-        async runBigSummary(start, end) {
+        async runBigSummary(start, end, options = {}) {
             const m = window.Gaigai.m;
             const API_CONFIG = window.Gaigai.config;
             const C = window.Gaigai.config_obj;
@@ -2269,48 +2378,7 @@
                     return;
                 }
 
-                // 3. 先清理碎片总结（只删除当前区间内的零散小总结）
-                const indicesToDelete = [];
-                const crossBoundarySummaries = []; // 记录跨区域总结
-                for (let i = 0; i < sumSheet.r.length; i++) {
-                    const row = sumSheet.r[i];
-                    const note = row[2] || '';
-                    const match = note.match(/^(\d+)\s*-\s*(\d+)$/);
-
-                    if (match) {
-                        const s = parseInt(match[1]);
-                        const e = parseInt(match[2]);
-
-                        // 完全在区间内：删除
-                        if (s >= start && e <= end) {
-                            indicesToDelete.push(i);
-                        }
-                        // 跨区域：起点在区间外，终点在区间内（如 98-120 对于 100-200）
-                        else if (s < start && e > start && e <= end) {
-                            crossBoundarySummaries.push(note);
-                        }
-                        // 跨区域：起点在区间内，终点在区间外（如 180-220 对于 100-200）
-                        else if (s >= start && s < end && e > end) {
-                            crossBoundarySummaries.push(note);
-                        }
-                    }
-                }
-
-                if (indicesToDelete.length > 0) {
-                    sumSheet.delMultiple(indicesToDelete);
-                    console.log(`🗑️ [大总结] 已清理 ${indicesToDelete.length} 个零散总结`);
-                }
-
-                // 提醒用户跨区域总结
-                if (crossBoundarySummaries.length > 0) {
-                    const message = `⚠️ 检测到 ${crossBoundarySummaries.length} 个跨区域总结：\n${crossBoundarySummaries.join(', ')}\n\n大总结已完成，跨区域总结内容已保留，请手动核实后删除。`;
-                    console.warn(`⚠️ [大总结] ${message}`);
-                    if (typeof toastr !== 'undefined') {
-                        toastr.warning(message, '大总结完成', { timeOut: 10000 });
-                    }
-                }
-
-                // 4. 写入大总结（删除后保存，标题会自动按顺序命名）
+                // 3. 写入大总结（自用版：不删除任何总结行；只按来源楼层隐藏小总结，并保留最近 5 条大总结）
                 m.sm.save(result.summary, `${start}-${end}`);
                 console.log(`✅ [大总结] 已保存: ${start}-${end}`);
 
@@ -2321,17 +2389,37 @@
                 }
                 localStorage.setItem('gg_api', JSON.stringify(API_CONFIG));
                 m.save(true, true);
+                try {
+                    if (typeof window.Gaigai.updateTabCount === 'function') {
+                        window.Gaigai.updateTabCount(m.s.length - 1);
+                    }
+                } catch (e) { }
 
-                // 5. 同步到世界书
-                await window.Gaigai.WI.syncToWorldInfo(null, true);
-
-                // 6. 触发自动向量化
-                if (C.autoVectorizeSummary && window.Gaigai.VM) {
-                    await window.Gaigai.VM.syncSummaryToBook(true);
+                // 5. 自用版：只隐藏本次覆盖的小总结 + 自动维护最近 5 条大总结
+                try {
+                    if (typeof window.Gaigai.applyBigSummaryVisibility === 'function') {
+                        window.Gaigai.applyBigSummaryVisibility(start, end);
+                    }
+                } catch (e) {
+                    console.warn('⚠️ [大总结] 自动隐藏小总结失败:', e);
                 }
 
-                // 7. 刷新界面
-                if ($('#gai-main-pop').length > 0) window.Gaigai.shw();
+                // 6. 后台自动同步到向量书架并只向量化新片段（不阻塞聊天）
+                try {
+                    const vm = window.Gaigai.VM;
+                    if (vm && typeof vm.syncSummaryToBook === 'function') {
+                        setTimeout(() => {
+                            Promise.resolve(vm.syncSummaryToBook(true)).catch(err => {
+                                console.warn('⚠️ [大总结] 自动向量化失败:', err);
+                            });
+                        }, 100);
+                    }
+                } catch (e) {
+                    console.warn('⚠️ [大总结] 启动自动向量化失败:', e);
+                }
+
+                // 7. 自动触发时刷新界面；手动大总结页面不强行切走
+                if (!options.fromManual && $('#gai-main-pop').length > 0) window.Gaigai.shw();
 
                 console.log(`✅ [大总结] 完成: ${start}-${end}`);
             } catch (error) {

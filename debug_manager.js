@@ -758,12 +758,16 @@
                 const key = $(this).data('key');
                 const target = backups.find(b => b.key === key);
                 if (await customConfirm(`确定回退到 ${target.dateStr} (包含 ${target.count} 行数据) 吗？\n\n⚠️ 当前未保存的内容将会丢失！`, '回档确认')) {
-                    m.s.forEach((sheet, i) => {
-                        if (target.data.d[i]) sheet.from(target.data.d[i]);
-                        else sheet.clear();
-                    });
-                    if (target.data.summarized) window.Gaigai.summarizedRows = target.data.summarized;
-                    m.save(true, true); // 数据恢复立即保存
+                    if (typeof window.Gaigai.restoreBackupDataIntoCurrentChat === 'function') {
+                        window.Gaigai.restoreBackupDataIntoCurrentChat(target.data);
+                    } else {
+                        m.s.forEach((sheet, i) => {
+                            if (target.data.d[i]) sheet.from(target.data.d[i]);
+                            else sheet.clear();
+                        });
+                        if (target.data.summarized) window.Gaigai.summarizedRows = target.data.summarized;
+                        m.save(true, true); // 数据恢复立即保存
+                    }
                     shw();
                     $overlay.remove();
                     if (typeof toastr !== 'undefined') toastr.success('✅ 数据已恢复！');

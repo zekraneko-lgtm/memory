@@ -48,15 +48,15 @@
         filterTagsWhite: '',    // 白名单标签（仅留）
         filterTagPresets: [],   // 标签过滤预设 [{id,name,black,white,createdAt,updatedAt}]
         filterTagActivePresetId: '', // 当前激活的标签预设ID
-        contextLimit: true,     // ✅ 默认开启隐藏楼层
-        contextLimitCount: 30,  // ✅ 隐藏30楼
+        contextLimit: false,    // ❌ 自用版不使用隐藏楼层
+        contextLimitCount: 30,
         autoSummaryHideContext: false,
-        autoCalculateParams: true, // ✨ 默认开启智能计算联动
+        autoCalculateParams: false,
         tableInj: true,
         tablePos: 'system',
         tablePosType: 'system_end',
         tableDepth: 0,
-        autoSummary: true,             // ✅ 默认开启自动总结
+        autoSummary: false,            // ❌ 自用版不使用插件小总结
         autoSummaryFloor: 50,          // ✅ 50层触发
         autoSummaryPrompt: true,       // ✅ 默认静默发起（不弹窗确认）
         autoSummarySilent: true,       // ✅ 默认静默保存（不弹窗编辑）
@@ -64,7 +64,7 @@
         manualSummaryTargetTables: [], // 🆕 手动总结控制台的目标表格索引（空数组表示全部）
         autoSummaryDelay: true,        // ✅ 开启延迟
         autoSummaryDelayCount: 4,      // ✅ 延迟4楼
-        autoBigSummary: false,         // ❌ 默认关闭大总结
+        autoBigSummary: true,          // ✅ 自用版默认开启大总结
         autoBigSummaryFloor: 100,      // ✅ 100层触发大总结
         autoBigSummaryFloorManual: false, // ✅ 手动覆盖大总结层数（智能联动不再改写）
         autoBigSummaryDelay: false,    // ❌ 默认关闭大总结延迟
@@ -87,7 +87,7 @@
         autoVectorizeSummary: false,   // ❌ 默认关闭总结后自动向量化（每聊隔离）
         summaryRulePanelCollapsed: true, // 📁 记忆发送规则分区折叠状态（默认折叠）
         // ==================== 独立向量检索配置 ====================
-        vectorEnabled: false,          // ❌ 默认关闭独立向量检索
+        vectorEnabled: true,           // ✅ 自用版保留独立向量检索
         vectorPanelCollapsed: false,   // 📁 向量化分区折叠状态
         vectorProvider: 'openai',      // 向量服务提供商
         vectorUrl: '',                 // 向量 API 地址
@@ -99,7 +99,9 @@
         customTables: null,            // 用户自定义表格结构（格式同 DEFAULT_TABLES）
         reverseView: false,            // ❌ 默认关闭倒序显示（最新行在上）
         reverseToc: false,             // 🆕 总结目录倒序显示开关
-        sinkHiddenRows: false          // 🆕 沉淀已隐藏行（绿色行沉底）
+        sinkHiddenRows: false,         // 🆕 沉淀已隐藏行（绿色行沉底）
+        selfUsePromptAnchorOnly: true, // ✅ 自用版：填表提示词只通过 {{MEMORY_PROMPT}} 注入
+        selfUseMigrated: false         // ✅ 一次性自用版迁移标记
     };
 
     // ==================== API配置对象 ====================
@@ -144,34 +146,36 @@
     // ----- Memory标签识别正则 -----
     const MEMORY_TAG_REGEX = /<(Memory|GaigaiMemory|memory|tableEdit|gaigaimemory|tableedit)>([\s\S]*?)<\/\1>/gi;
 
-    // ----- 表格结构定义（默认9个表格，支持动态扩展） -----
-    // ==================== 默认表格定义（出厂设置模板） ====================
+    // ----- 表格结构定义（自用版：0–5 数据表 + 最后一张记忆总结表） -----
+    // ==================== 默认表格定义（自用版出厂设置） ====================
     // 最后一个表永远是"总结表"，前面的都是"数据表"
     // 🔄 列名前缀规则：# = 覆盖模式（Overwrite），无前缀 = 追加模式（Append）
     const DEFAULT_TABLES = [
-        { n: '主线剧情', c: ['#日期', '#开始时间', '#完结时间', '事件概要', '#状态'] },
-        { n: '支线追踪', c: ['#状态', '#支线名', '#开始时间', '#完结时间', '事件追踪', '#关键NPC'] },
-        { n: '角色状态', c: ['#角色名', '#状态变化', '#时间', '#原因', '#当前位置'] },
-        { n: '人物档案', c: ['#姓名', '#年龄', '#身份', '#地点', '#性格', '#备注'] },
-        { n: '人物关系', c: ['#角色A', '#角色B', '#关系描述', '#情感态度'] },
-        { n: '世界设定', c: ['#设定名', '#类型', '#详细说明', '#影响范围'] },
-        { n: '物品追踪', c: ['#物品名称', '物品描述', '#当前位置', '#持有者', '#状态', '#重要程度', '#备注'] },
-        { n: '约定', c: ['#约定时间', '约定内容', '#核心角色'] },
-        { n: '记忆总结', c: ['#表格类型', '总结内容'] }
+        { n: '小狐狸和小狼的日常', c: ['#日期', '#时间段', '#日常概要'] },
+        { n: '小狐狸的报备专区', c: ['#开始时间', '#结束时间', '#内容', '#是否需要提醒', '#完成状态'] },
+        { n: '小狐狸的小贴士', c: ['#标题', '#内容', '#补充说明'] },
+        { n: '小狐狸的账本', c: ['#日期', '#项目', '#金额', '#余额'] },
+        { n: '小狐狸的生理期记录', c: ['#开始时间', '#结束时间'] },
+        { n: '小狐狸和小狼的拉勾记录', c: ['#拉勾日期', '#约定内容', '#完成状态'] },
+        { n: '记忆总结', c: ['#表格类型', '总结内容', '备注'] }
+    ];
+
+    // 自用版明确删除的三张旧表（仅用于旧存档迁移）
+    const SELF_USE_REMOVED_TABLE_NAMES = [
+        '百里玄策检讨墙',
+        '被窝里的悄悄话',
+        '小狼的专属投喂和顺毛日记'
     ];
 
     // ----- 默认列宽配置（单位：像素） -----
     const DEFAULT_COL_WIDTHS = {
-        // 0号表：主线
-        0: { '#日期': 90, '#开始时间': 80, '#完结时间': 80, '#状态': 60 },
-        // 1号表：支线 (你觉得太宽的就是这里)
-        1: { '#状态': 60, '#支线名': 100, '#开始时间': 80, '#完结时间': 80, '事件追踪': 150, '#关键NPC': 80 },
-        // 其他表默认改小
-        2: { '#时间': 100 },
-        3: { '#年龄': 40 },
-        6: { '#状态': 60, '#重要程度': 60 },
-        7: { '#约定时间': 100 },
-        8: { '#表格类型': 100 }
+        0: { '#日期': 90, '#时间段': 80 },
+        1: { '#开始时间': 110, '#结束时间': 110, '#是否需要提醒': 70, '#完成状态': 70 },
+        2: { '#标题': 150 },
+        3: { '#日期': 90, '#金额': 70, '#余额': 80 },
+        4: { '#开始时间': 110, '#结束时间': 110 },
+        5: { '#拉勾日期': 90, '#完成状态': 70 },
+        6: { '#表格类型': 100 }
     };
 
     // ========================================================================
@@ -1577,9 +1581,7 @@
                 // 🔄 检测到会话切换
                 console.log(`🔄 [M.load] 检测到会话切换: ${this.id || 'null'} → ${id}`);
                 this.id = id;
-                const tableDef = (C.customTables && Array.isArray(C.customTables) && C.customTables.length > 0)
-                    ? C.customTables
-                    : DEFAULT_TABLES;
+                const tableDef = getConfiguredTableDefinitions();
                 this.initTables(tableDef, false);
                 lastInternalSaveTime = 0;
                 summarizedRows = {};
@@ -1742,12 +1744,27 @@
             }
 
             if (finalData && finalData.v && finalData.d) {
-                // 恢复结构
-                if (finalData.structureBound && finalData.structure && Array.isArray(finalData.structure) && finalData.structure.length > 0) {
+                // 旧的自用版 10 表结构即使没有 structureBound，也要先按存档里的表名/列恢复，
+                // 否则按索引恢复会把旧表内容装进新表。
+                const savedSheetNames = Array.isArray(finalData.d)
+                    ? finalData.d.map(sd => sd && sd.n)
+                    : [];
+                const savedHasRemovedTables = savedSheetNames.some(n => SELF_USE_REMOVED_TABLE_NAMES.includes(n));
+
+                if (savedHasRemovedTables) {
+                    const oldStructure = (Array.isArray(finalData.structure) && finalData.structure.length > 0)
+                        ? finalData.structure
+                        : finalData.d.map(sd => ({ n: sd.n, c: Array.isArray(sd.c) ? sd.c : [] }));
+                    console.log('🏗️ [自用版迁移] 检测到旧 10 表存档，先按旧结构恢复数据...');
+                    this.initTables(oldStructure, false);
+                    this.structureBound = true;
+                } else if (finalData.structureBound && finalData.structure && Array.isArray(finalData.structure) && finalData.structure.length > 0) {
                     console.log(`🏗️ [结构恢复] 检测到专属表结构...`);
                     this.initTables(finalData.structure, false);
+                    this.structureBound = true;
+                } else {
+                    this.structureBound = finalData.structureBound || false;
                 }
-                this.structureBound = finalData.structureBound || false;
 
                 // 恢复世界书自定义配置
                 if (finalData.wiConfig) {
@@ -1779,10 +1796,24 @@
                     if (finalData.config.summarySource !== undefined) API_CONFIG.summarySource = finalData.config.summarySource;
                 }
 
+                if (migrateChatStructureToSelfUse(this)) {
+                    needMigrationSave = true;
+                }
+
                 lastInternalSaveTime = finalData.ts;
             }
 
-            // ♻️ [数据迁移] 如果执行了 ID 迁移，立即保存以持久化新 ID
+            // 自用版：每聊配置恢复后再强制一次要移除/固定的开关
+            applySelfUseRuntimeSettings();
+            migrateSelfUseSettingsOnce();
+
+            // 只保留最近 5 条大总结；顺便按自用版规则校正旧显/隐状态
+            if (updateBigSummaryWindowFlags()) {
+                saveSummarizedRows();
+                needMigrationSave = true;
+            }
+
+            // ♻️ [数据迁移] 如果执行了 ID 迁移或表结构迁移，立即保存以持久化
             if (needMigrationSave) {
                 console.log('💾 [数据迁移] 正在持久化迁移后的数据...');
                 setTimeout(() => {
@@ -2805,6 +2836,247 @@
         saveSummarizedRows();
     }
 
+    // ========================================================================
+    // ========== 自用版专用：来源楼层 / 大总结窗口 / 旧表迁移 ==========
+    // ========================================================================
+    const ROW_SRC_FLOOR_KEY = '__gaigaiSrcFloor';
+
+    function isBigSummaryRow(row) {
+        if (!row) return false;
+        const title = String(row[0] ?? row['0'] ?? '').trim();
+        const note = String(row[2] ?? row['2'] ?? '').trim();
+        return title.startsWith('剧情总结') || /^\d+\s*-\s*\d+$/.test(note);
+    }
+
+    // 只动记忆总结表里的“剧情总结”行：最近 5 条显，之前的大总结隐；其他行不碰。
+    function updateBigSummaryWindowFlags() {
+        try {
+            if (!m || !Array.isArray(m.s) || m.s.length === 0) return false;
+            const ti = m.s.length - 1;
+            const sh = m.get(ti);
+            if (!sh || !Array.isArray(sh.r)) return false;
+
+            const bigIndices = [];
+            sh.r.forEach((row, ri) => {
+                if (isBigSummaryRow(row)) bigIndices.push(ri);
+            });
+            const keep = new Set(bigIndices.slice(-5));
+            const hidden = new Set(Array.isArray(summarizedRows[ti]) ? summarizedRows[ti] : []);
+            let changed = false;
+
+            bigIndices.forEach(ri => {
+                if (keep.has(ri)) {
+                    if (hidden.delete(ri)) changed = true;
+                } else if (!hidden.has(ri)) {
+                    hidden.add(ri);
+                    changed = true;
+                }
+            });
+
+            if (changed) {
+                summarizedRows[ti] = Array.from(hidden).sort((a, b) => a - b);
+            }
+            return changed;
+        } catch (e) {
+            console.warn('⚠️ [自用版] 同步大总结显示窗口失败:', e);
+            return false;
+        }
+    }
+
+    // 大总结完成后：只隐藏来源楼层落在 [start, end) 的小总结行 + 只留最近 5 条大总结。
+    function applyBigSummaryVisibility(start, end) {
+        const s = Number(start);
+        const e = Number(end);
+        const result = { changedTables: [], summaryChanged: false };
+        try {
+            if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s) return result;
+            const dataTableCount = Math.max(0, (m?.s?.length || 0) - 1);
+            for (let ti = 0; ti < dataTableCount; ti++) {
+                const sh = m.get(ti);
+                if (!sh || !Array.isArray(sh.r)) continue;
+                const hidden = new Set(Array.isArray(summarizedRows[ti]) ? summarizedRows[ti] : []);
+                let changed = false;
+                sh.r.forEach((row, ri) => {
+                    const floor = Number(row && row[ROW_SRC_FLOOR_KEY]);
+                    if (Number.isFinite(floor) && floor >= s && floor < e && !hidden.has(ri)) {
+                        hidden.add(ri);
+                        changed = true;
+                    }
+                });
+                if (changed) {
+                    summarizedRows[ti] = Array.from(hidden).sort((a, b) => a - b);
+                    result.changedTables.push(ti);
+                }
+            }
+
+            result.summaryChanged = updateBigSummaryWindowFlags();
+
+            if (result.changedTables.length > 0 || result.summaryChanged) {
+                saveSummarizedRows();
+                try { m.save(false, true); } catch (e) { }
+                try {
+                    if ($('#gai-main-pop').length > 0) {
+                        result.changedTables.forEach(ti => {
+                            try { refreshTable(ti); } catch (e) { }
+                        });
+                        if (result.summaryChanged) {
+                            try { refreshTable(m.s.length - 1); } catch (e) { }
+                        }
+                    }
+                } catch (e) { }
+            }
+        } catch (e) {
+            console.warn('⚠️ [自用版] 大总结后自动隐藏失败:', e);
+        }
+        return result;
+    }
+
+    // 删除行后，同步修正该表的“隐藏行”索引，避免显/隐错位。
+    function adjustSummarizedAfterRowDelete(tableIndex, rowIndex) {
+        const arr = summarizedRows[tableIndex];
+        if (!Array.isArray(arr) || arr.length === 0) return;
+        summarizedRows[tableIndex] = arr
+            .filter(i => i !== rowIndex)
+            .map(i => i > rowIndex ? i - 1 : i);
+    }
+
+    // 把旧的 10 表结构（含检讨/悄悄话/投喂）迁移成自用版 7 表结构。
+    // 只在当前聊天确实包含三张旧表时执行，其他聊天不受影响。
+    function migrateChatStructureToSelfUse(manager) {
+        try {
+            if (!manager || !Array.isArray(manager.s)) return false;
+            const oldNames = manager.s.map(sh => sh && sh.n);
+            const hasRemoved = oldNames.some(n => SELF_USE_REMOVED_TABLE_NAMES.includes(n));
+            if (!hasRemoved) return false;
+
+            const oldSummarized = summarizedRows || {};
+            const oldColWidths = userColWidths || {};
+            const oldRowHeights = userRowHeights || {};
+            const oldSummaryIndex = manager.s.length - 1;
+
+            manager.initTables(DEFAULT_TABLES, true);
+            manager.structureBound = true;
+
+            const newSummarized = {};
+            const oldToNew = {};
+            manager.s.forEach((sh, newIdx) => {
+                let oldIdx = -1;
+                if (newIdx === manager.s.length - 1) {
+                    oldIdx = oldSummaryIndex;
+                } else {
+                    oldIdx = oldNames.indexOf(sh.n);
+                }
+                if (oldIdx < 0) return;
+                oldToNew[oldIdx] = newIdx;
+                if (oldSummarized[oldIdx]) {
+                    newSummarized[newIdx] = JSON.parse(JSON.stringify(oldSummarized[oldIdx]));
+                }
+            });
+            summarizedRows = newSummarized;
+
+            const remapByIndex = (source) => {
+                const out = {};
+                Object.entries(source || {}).forEach(([oldKey, value]) => {
+                    const newKey = oldToNew[String(oldKey)];
+                    if (newKey === undefined) return;
+                    out[newKey] = JSON.parse(JSON.stringify(value));
+                });
+                return out;
+            };
+            userColWidths = remapByIndex(oldColWidths);
+            userRowHeights = remapByIndex(oldRowHeights);
+
+            console.log('✅ [自用版迁移] 已移除检讨/悄悄话/投喂三表，并重映射显隐、列宽、行高');
+            return true;
+        } catch (e) {
+            console.warn('⚠️ [自用版迁移] 旧表迁移失败:', e);
+            return false;
+        }
+    }
+
+    // 历史存档恢复：如果备份还是旧 10 表结构，先按旧结构恢复再迁移，避免把检讨墙装进记忆总结表。
+    function restoreBackupDataIntoCurrentChat(targetData) {
+        try {
+            if (!targetData || !Array.isArray(targetData.d)) return false;
+            const hasRemoved = targetData.d.some(sd => sd && SELF_USE_REMOVED_TABLE_NAMES.includes(sd.n));
+            if (hasRemoved) {
+                const oldStructure = targetData.d.map(sd => ({
+                    n: sd && sd.n,
+                    c: Array.isArray(sd && sd.c) ? sd.c : []
+                }));
+                m.initTables(oldStructure, false);
+                targetData.d.forEach((sd, i) => { if (m.s[i] && sd) m.s[i].from(sd); });
+                if (targetData.summarized) summarizedRows = targetData.summarized;
+                migrateChatStructureToSelfUse(m);
+                C.customTables = null;
+                try { localStorage.setItem(CK, JSON.stringify(C)); } catch (e) { }
+            } else {
+                m.s.forEach((sheet, i) => {
+                    if (targetData.d[i]) sheet.from(targetData.d[i]);
+                    else sheet.clear();
+                });
+                if (targetData.summarized) window.Gaigai.summarizedRows = targetData.summarized;
+            }
+            if (updateBigSummaryWindowFlags()) saveSummarizedRows();
+            m.save(true, true);
+            return true;
+        } catch (e) {
+            console.warn('⚠️ [自用版] 历史备份恢复失败:', e);
+            return false;
+        }
+    }
+
+    // 只接受不含旧三张表的自定义结构；旧 10 表全局配置一律回退到自用版默认。
+    function getConfiguredTableDefinitions() {
+        const custom = C.customTables;
+        if (Array.isArray(custom) && custom.length > 0 &&
+            !custom.some(t => t && SELF_USE_REMOVED_TABLE_NAMES.includes(t.n))) {
+            return custom;
+        }
+        return DEFAULT_TABLES;
+    }
+
+    // 强制关闭自用版不用的功能，避免旧设置从本地/云端/每聊配置里复活。
+    function applySelfUseRuntimeSettings() {
+        try {
+            C.contextLimit = false;
+            C.autoSummaryHideContext = false;
+            C.autoSummary = false;
+            C.autoBackfill = false;
+            C.syncWorldInfo = false;
+            C.autoVectorizeSummary = false;
+            C.filterTags = '';
+            C.filterTagsWhite = '';
+            C.filterTagActivePresetId = '';
+            C.tableInj = true;
+            C.vectorEnabled = true;
+            C.selfUsePromptAnchorOnly = true;
+            API_CONFIG.summarySource = 'chat';
+            if (!Number.isFinite(parseInt(C.autoBigSummaryFloor)) || parseInt(C.autoBigSummaryFloor) < 50) {
+                C.autoBigSummaryFloor = 100;
+            }
+        } catch (e) { }
+    }
+
+    // 一次性自用版迁移：默认开启自动大总结、清掉旧全局表结构等。
+    function migrateSelfUseSettingsOnce() {
+        try {
+            if (C.selfUseMigrated) return;
+            C.autoBigSummary = true;
+            if (!Number.isFinite(parseInt(C.autoBigSummaryFloor)) || parseInt(C.autoBigSummaryFloor) < 50) {
+                C.autoBigSummaryFloor = 100;
+            }
+            C.customTables = null;
+            C.selfUseMigrated = true;
+            try { localStorage.setItem(CK, JSON.stringify(C)); } catch (e) { }
+            try {
+                if (typeof saveAllSettingsToCloud === 'function') {
+                    setTimeout(() => saveAllSettingsToCloud().catch(() => { }), 800);
+                }
+            } catch (e) { }
+        } catch (e) { }
+    }
+
     // ✨✨✨ 新增：公共提示词生成器（只需改这里，全局生效）✨✨✨
     function generateStrictPrompt(summary, history) {
         // ✨✨✨ 修复：生成状态栏信息 ✨✨✨
@@ -3040,7 +3312,7 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
         // ==========================================
         // 🟢 策略 A: 脚本格式解析 (insertRow(...))
         // ==========================================
-        const commands = ['insertRow', 'updateRow', 'deleteRow'];
+        const commands = ['insertRow', 'updateRow', 'deleteRow', 'hideRow', 'showRow'];
         commands.forEach(fn => {
             let searchIndex = 0;
             while (true) {
@@ -3101,6 +3373,8 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
                                 if (item.op.includes('insert')) type = 'insert';
                                 else if (item.op.includes('update')) type = 'update';
                                 else if (item.op.includes('delete')) type = 'delete';
+                                else if (item.op.includes('hide')) type = 'hide';
+                                else if (item.op.includes('show')) type = 'show';
 
                                 if (type) {
                                     cs.push({
@@ -3139,6 +3413,7 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
                             if (obj.function.includes('insert') && args.length >= 2) parsed = { ti: args[0], ri: null, d: args[1] };
                             else if (obj.function.includes('update') && args.length >= 3) parsed = { ti: args[0], ri: args[1], d: args[2] };
                             else if (obj.function.includes('delete') && args.length >= 2) parsed = { ti: args[0], ri: args[1], d: null };
+                            else if ((obj.function.includes('hide') || obj.function.includes('show')) && args.length >= 2) parsed = { ti: args[0], ri: args[1], d: null };
 
                             if (parsed) {
                                 cs.push({ t: fnName, ...parsed });
@@ -3155,6 +3430,13 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
 
     function pag(s, f) {
         try {
+            // 删除/隐藏/显示只需要两个数字参数，不需要 { ... }。
+            if (f === 'deleteRow' || f === 'hideRow' || f === 'showRow') {
+                const nums = (String(s).match(/-?\d+/g) || []).map(x => parseInt(x));
+                if (nums.length >= 2) return { ti: nums[0], ri: nums[1], d: null };
+                return null;
+            }
+
             const b1 = s.indexOf('{');
             const b2 = s.lastIndexOf('}');
             if (b1 === -1 || b2 === -1) return null;
@@ -3168,7 +3450,6 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
 
             if (f === 'insertRow') return { ti: ns[0], ri: null, d: ob };
             if (f === 'updateRow') return { ti: ns[0], ri: ns[1], d: ob };
-            if (f === 'deleteRow') return { ti: ns[0], ri: ns[1], d: null };
         } catch (e) { }
         return null;
     }
@@ -3217,24 +3498,60 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
         return d;
     }
 
-    function exe(cs) {
+    function exe(cs, currentFloor = null) {
         // ✅ Strict Sequential Execution: Respects AI's intended order
         // If AI outputs "insertRow → updateRow", it means "insert THEN update the new row"
         // If AI outputs "updateRow → insertRow", it means "update old row THEN insert new row"
 
         // 收集被修改的表格索引
         const modifiedTables = new Set();
+        const dataTableLimit = Math.max(0, (m.s?.length || 0) - 1);
+        const hasFloor = typeof currentFloor === 'number' && Number.isFinite(currentFloor);
+        let hiddenStateTouched = false;
 
         cs.forEach(cm => {
-            const sh = m.get(cm.ti);
+            const ti = Number(cm && cm.ti);
+            if (!Number.isInteger(ti) || ti < 0 || ti >= dataTableLimit) {
+                console.warn(`⛔ [exe] AI 试图操作非数据表 #${cm && cm.ti}，已忽略（记忆总结表由插件管理）`);
+                return;
+            }
+            const sh = m.get(ti);
             if (!sh) return;
-            if (cm.t === 'update' && cm.ri !== null) sh.upd(cm.ri, cm.d);
-            if (cm.t === 'insert') sh.ins(cm.d);
-            if (cm.t === 'delete' && cm.ri !== null) sh.del(cm.ri);
+            const rowIndex = Number(cm.ri);
+            const validRi = Number.isInteger(rowIndex) && rowIndex >= 0 && rowIndex < sh.r.length;
+
+            if (cm.t === 'update' && Number.isInteger(rowIndex)) {
+                sh.upd(rowIndex, cm.d);
+            }
+            if (cm.t === 'insert' && cm.d) {
+                // 记录这一行来自哪一楼；大总结只隐藏对应楼层的小总结。
+                if (hasFloor && cm.d && typeof cm.d === 'object') {
+                    cm.d[ROW_SRC_FLOOR_KEY] = Math.trunc(currentFloor);
+                }
+                sh.ins(cm.d);
+            }
+            if (cm.t === 'delete' && validRi) {
+                sh.del(rowIndex);
+                adjustSummarizedAfterRowDelete(ti, rowIndex);
+                hiddenStateTouched = true;
+            }
+            if (cm.t === 'hide' && validRi) {
+                if (!summarizedRows[ti]) summarizedRows[ti] = [];
+                if (!summarizedRows[ti].includes(rowIndex)) summarizedRows[ti].push(rowIndex);
+                hiddenStateTouched = true;
+            }
+            if (cm.t === 'show' && validRi) {
+                if (Array.isArray(summarizedRows[ti])) {
+                    summarizedRows[ti] = summarizedRows[ti].filter(i => i !== rowIndex);
+                    hiddenStateTouched = true;
+                }
+            }
 
             // 记录被修改的表格
-            modifiedTables.add(cm.ti);
+            modifiedTables.add(ti);
         });
+
+        if (hiddenStateTouched) saveSummarizedRows();
 
         // AI自动执行的指令,最后统一保存
         m.save(false, true); // AI 指令执行后立即保存
@@ -3292,6 +3609,7 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
         // 🔴 全局主开关守卫
         const phoneSignal = extractPhoneSignal(ev.chat);
         if (!C.masterSwitch) return;
+        applySelfUseRuntimeSettings();
         const phoneAllowsSummary = !!phoneSignal && phoneSignal.allowSummary === true;
         const phoneAllowsTable = !!phoneSignal && phoneSignal.allowTable === true;
         const phoneAllowsPrompt = !!phoneSignal && phoneSignal.allowPrompt === true;
@@ -4003,7 +4321,7 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
 
         // ✨ C. 处理提示词 (strPrompt) - 整合进插入队列
         // 注意：提示词如果已经通过 {{MEMORY_PROMPT}} 锚点替换，则 replacedPrompt=true，此处不再执行
-        if (strPrompt && !replacedPrompt) {
+        if (strPrompt && !replacedPrompt && !C.selfUsePromptAnchorOnly) {
             const pmtPos = getInjectionPosition(
                 window.Gaigai.PromptManager.get('tablePromptPos'),
                 window.Gaigai.PromptManager.get('tablePromptPosType'),
@@ -5493,8 +5811,8 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
             <button id="gai-btn-cleanup" title="清理数据选项"><i class="fa-solid fa-broom"></i> 清表</button>
             <button id="gai-btn-view" title="视图设置"><i class="fa-solid fa-ruler-combined"></i> 视图</button>
             <button id="gai-btn-theme" title="设置外观"><i class="fa-solid fa-palette"></i> 主题</button>
-            <button id="gai-btn-back" title="追溯历史剧情填表"><i class="fa-solid fa-bolt"></i> 追溯</button>
-            <button id="gai-btn-sum" title="AI智能总结"><i class="fa-solid fa-pen-to-square"></i> 总结</button>
+            <button id="gai-btn-sum" title="手动大总结"><i class="fa-solid fa-pen-to-square"></i> 大总结</button>
+            <button id="gai-btn-range" title="按行号选择一段"><i class="fa-solid fa-check-double"></i> 选范围</button>
             <button id="gai-btn-toggle" title="切换选中行的已总结状态"><i class="fa-solid fa-ghost"></i> 显/隐</button>
             <button id="gai-btn-config" title="插件设置"><i class="fa-solid fa-gear"></i> 配置</button>
          </div>
@@ -6925,7 +7243,13 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
                         console.log('⚠️ [导入] 备份文件中未找到状态数据');
                     }
 
-                    // 3. 保存并刷新
+                    // 3. 自用版：导入的旧 10 表备份也按同一套规则迁移（去掉三张旧表、重映射显隐）
+                    if (migrateChatStructureToSelfUse(m)) {
+                        C.customTables = null;
+                        try { localStorage.setItem('gg_config', JSON.stringify(C)); } catch (e) { }
+                    }
+
+                    // 4. 保存并刷新
                     lastManualEditTime = Date.now();
                     m.save(true, true); // 导入数据后立即保存
                     shw();
@@ -7413,8 +7737,55 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
         });
 
         $('#gai-btn-theme').off('click').on('click', () => navTo('主题设置', shtm));
-        $('#gai-btn-back').off('click').on('click', () => navTo('⚡ 剧情追溯填表', () => window.Gaigai.BackfillManager.showUI()));
-        $('#gai-btn-config').off('click').on('click', () => navTo('配置', shcf));
+        $('#gai-btn-config').off('click').on('click', () => navTo('配置', selfUseConfigUI));
+
+        // 数据表：按行号范围选中行（之后可配合显/隐、删除等操作）
+        $('#gai-btn-range').off('click').on('click', async function () {
+            const ti = parseInt($('.g-t.act').data('i'));
+            if (!Number.isInteger(ti)) return;
+            if (ti === m.s.length - 1) {
+                if (typeof toastr !== 'undefined') toastr.info('记忆总结表请用「显/隐」里的页码范围');
+                return;
+            }
+            const sh = m.get(ti);
+            if (!sh || !Array.isArray(sh.r) || sh.r.length === 0) {
+                if (typeof toastr !== 'undefined') toastr.info('当前表格没有行');
+                return;
+            }
+            let raw = '';
+            if (window.Gaigai?.PromptManager?.customPrompt) {
+                raw = await window.Gaigai.PromptManager.customPrompt(`表「${sh.n}」当前 ${sh.r.length} 行。\n输入要选中的行号范围，例如 12-50（按界面显示的 1 开始行号）`, '');
+            } else {
+                raw = window.prompt('输入行号范围，例如 12-50');
+            }
+            if (raw === null || raw === undefined) return;
+            const cleaned = String(raw).trim().replace(/[～~—–]/g, '-');
+            if (!cleaned) return;
+            const parts = cleaned.split(/[,-，\s]+/).filter(x => x !== '').map(Number);
+            if (!parts.length || parts.some(n => !Number.isFinite(n))) {
+                if (typeof toastr !== 'undefined') toastr.warning('范围格式不对，例如 12-50');
+                return;
+            }
+            const start = Math.trunc(parts[0]);
+            const end = Math.trunc(parts.length >= 2 ? parts[1] : parts[0]);
+            if (start < 1 || end > sh.r.length || start > end) {
+                if (typeof toastr !== 'undefined') toastr.warning(`行号范围应在 1–${sh.r.length}，且起点不大于终点`);
+                return;
+            }
+            const $tbc = $(`.g-tbc[data-i="${ti}"]`);
+            $tbc.find('.g-row-select').prop('checked', false);
+            $tbc.find('.g-select-all').prop('checked', false);
+            let count = 0;
+            $tbc.find('.g-row-select').each(function () {
+                const ri = parseInt($(this).data('r'));
+                if (ri + 1 >= start && ri + 1 <= end) {
+                    $(this).prop('checked', true);
+                    count++;
+                }
+            });
+            updateSelectedRows();
+            if (typeof toastr !== 'undefined') toastr.success(`已选中第 ${start}–${end} 行（共 ${count} 行）`, '范围选择');
+        });
 
         // ✨✨✨ 修改：移除显隐操作的成功弹窗，只刷新表格 ✨✨✨
         // ✨✨✨ 新增：显/隐按钮逻辑（含总结表专属弹窗） ✨✨✨
@@ -9797,25 +10168,6 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
         <fieldset id="api-config-section" style="border:1px solid #ddd; padding:10px; border-radius:4px; margin-bottom:12px; ${API_CONFIG.useIndependentAPI ? '' : 'opacity:0.5; pointer-events:none;'}">
             <legend style="font-size:11px; font-weight:600;">独立API配置</legend>
 
-            <!-- ================= 新增：云端账号预设管理 ================= -->
-            <label style="display:flex; align-items:center; gap:5px;">
-                ☁️ 云端账号预设 
-                <span style="font-size:10px; color:var(--g-tc); opacity:0.6; font-weight:normal;">(保存在酒馆服务端)</span>
-            </label>
-            <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:12px; border-bottom:1px dashed rgba(0,0,0,0.1); padding-bottom:12px;">
-                <select id="gg_api_profile_select" style="width:100%; padding:6px; border:1px solid #ddd; border-radius:4px; font-size:11px; background:var(--g-bg, #fff); color:var(--g-tc);">
-                    ${apiProfileOptionsHtml}
-                </select>
-                <div id="gg_api_profile_active_hint" style="font-size:10px; color:var(--g-tc); opacity:${activeHintOpacityOnOpen}; margin-top:-2px;">
-                    ${activeHintTextOnOpen}
-                </div>
-                <div style="display:flex; gap:8px; width:100%;">
-                    <button id="gg_api_profile_save" style="flex:1; padding:6px 8px; background:#17a2b8; color:#fff; border:none; border-radius:4px; cursor:pointer; font-size:11px; font-weight:bold;">💾 存为预设</button>
-                    <button id="gg_api_profile_del" style="flex:1; padding:6px 8px; background:#dc3545; color:#fff; border:none; border-radius:4px; cursor:pointer; font-size:11px; font-weight:bold;">🗑️ 删除预设</button>
-                </div>
-            </div>
-            <!-- ================= 新增结束 ================= -->
-
             <label>API提供商：</label>
             <select id="gg_api_provider" style="width:100%; padding:5px; border:1px solid #ddd; border-radius:4px; margin-bottom:10px;">
                 <optgroup label="━━━ 后端代理 ━━━">
@@ -10688,6 +11040,8 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
         if (!serverData || !serverData.config || Object.keys(serverData.config).length === 0) {
             if (localTimestamp > 0) {
                 console.warn('🛑 [配置防御] 云端数据为空或无效，拦截重置！保持本地配置。');
+                applySelfUseRuntimeSettings();
+                migrateSelfUseSettingsOnce();
                 return; // 直接结束，保护现有配置
             } else {
                 console.log('✨ [配置同步] 云端无数据且本地无缓存，初始化默认配置');
@@ -10753,7 +11107,7 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
             // ✅ 同步表格结构预设
             if (serverData.tablePresets) {
                 let syncedPresets = serverData.tablePresets;
-                const defaultTablePresetName = 'yuzuki-方案三-表格结构';
+                const defaultTablePresetName = '自用版-表格结构';
                 const legacyDefaultTablePresetName = '默认结构';
 
                 // 兼容旧键名：若云端仍是旧键，迁移到新键名
@@ -10800,6 +11154,10 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
                 window.Gaigai.VM.loadLibrary(null); // 仅解锁,不覆盖
             }
         }
+
+        // 自用版：无论是否应用了服务端配置，最后都强制一次精简开关
+        applySelfUseRuntimeSettings();
+        migrateSelfUseSettingsOnce();
     }
 
     // ✅✅✅ [新增] 智能解析服务器设置数据（兼容不同版本的酒馆后端）
@@ -10848,7 +11206,7 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
                 const tp = localStorage.getItem('gg_table_presets');
                 if (tp) tablePresets = JSON.parse(tp);
             } catch (e) { }
-            const defaultTablePresetName = 'yuzuki-方案三-表格结构';
+            const defaultTablePresetName = '自用版-表格结构';
             const legacyDefaultTablePresetName = '默认结构';
 
             // 兼容旧键名：优先写入新键，避免后续再被补旧键
@@ -12547,6 +12905,7 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
     function omsg(id) {
         // 🔴 全局主开关守卫
         if (!C.masterSwitch) return;
+        applySelfUseRuntimeSettings();
 
         try {
             const x = m.ctx();
@@ -12721,7 +13080,7 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
                             const cs = prs(tx);
                             if (cs.length > 0) {
                                 console.log(`⚡ [写入] 识别到 ${cs.length} 条指令，正在写入表格...`);
-                                exe(cs);
+                                exe(cs, i);
                                 m.save(false, true); // 立即保存到本地存储（AI 生成的新记忆非常重要）
 
                                 // ✅ [修复] 实时填表只更新填表指针，不更新总结指针
@@ -13087,9 +13446,7 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
 
         // 2. 强制重置内存状态（防止串味的关键）
         m.id = null;
-        const tableDef = (C.customTables && Array.isArray(C.customTables) && C.customTables.length > 0)
-            ? C.customTables
-            : DEFAULT_TABLES;
+        const tableDef = getConfiguredTableDefinitions();
         m.s = tableDef.map(t => new S(t.n, t.c));
         snapshotHistory = {};
         summarizedRows = {};
@@ -14151,6 +14508,8 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
 
         // 2. 然后从服务器同步配置（如果服务器有更新的配置会覆盖）
         await loadConfig(); // 🌐 异步加载配置，支持服务端同步
+        applySelfUseRuntimeSettings();
+        migrateSelfUseSettingsOnce();
 
         // ⚠️ PROMPTS 的加载和管理已移至 prompt_manager.js
         // prompt_manager.js 会在自己加载时自动调用 initProfiles() 进行数据迁移
@@ -15068,18 +15427,8 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
                                                                 }
 
                                                                 // 📱 加载手机插件适配模块
-                                                                const phoneAdapterUrl = `${EXTENSION_PATH}/phone-adapter.js`;
-                                                                $.getScript(phoneAdapterUrl)
-                                                                    .done(function () {
-                                                                        console.log('✅ [Loader] phone-adapter.js 加载成功');
-                                                                        // 所有依赖加载完后，再启动主初始化流程
-                                                                        setTimeout(tryInit, 500);
-                                                                    })
-                                                                    .fail(function () {
-                                                                        console.warn('⚠️ [Loader] phone-adapter.js 加载失败（可选模块，继续初始化）');
-                                                                        // 即使加载失败，也继续初始化
-                                                                        setTimeout(tryInit, 500);
-                                                                    });
+                                                                // 📱 自用版：手机适配模块已禁用；依赖加载完直接启动初始化
+                                                                setTimeout(tryInit, 500);
                                                             })
                                                             .fail(function (jqxhr, settings, exception) {
                                                                 console.error('❌ [Loader] vector_manager.js 加载失败！');
@@ -15186,12 +15535,171 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
             });
     }
 
+    // ========================================================================
+    // ========== 自用版设置入口（极简配置 + 提示词/表格编辑） ==========
+    // ========================================================================
+    function ensureSelfUseUiStyle() {
+        if (document.getElementById('gg-self-use-ui-style')) return;
+        const style = document.createElement('style');
+        style.id = 'gg-self-use-ui-style';
+        style.textContent = `
+            .gg-preset-manager { display: none !important; }
+            #gg_reset_table_structure_btn { display: none !important; }
+            .gg-self-use-btn {
+                width: 100%; padding: 12px; margin-bottom: 8px; border: none; border-radius: 6px;
+                cursor: pointer; font-size: 13px; font-weight: 600; color: #fff;
+            }
+        `;
+        document.head.appendChild(style);
+    }
+
+    function selfUseConfigUI() {
+        const C = window.Gaigai.config_obj;
+        const UI = window.Gaigai.ui || { tc: '#000' };
+        const floor = parseInt(C.autoBigSummaryFloor, 10) || 100;
+        const h = `
+            <div class="g-p" style="display:flex; flex-direction:column; gap:12px; color:${UI.tc};">
+                <h4 style="margin:0;">⚙️ 自用版配置</h4>
+                <div style="font-size:11px; opacity:0.7; line-height:1.6;">
+                    自动规则已固定：大总结成功后，只隐藏这次覆盖的小总结；记忆总结自动保留最近 5 条；向量同步/向量化在后台自动完成。
+                </div>
+                <label style="display:flex; align-items:center; gap:8px; font-size:13px;">
+                    <input type="checkbox" id="gg_self_enabled" ${C.enabled ? 'checked' : ''} style="transform:scale(1.2);">
+                    实时填表
+                </label>
+                <label style="display:flex; align-items:center; gap:8px; font-size:13px;">
+                    <input type="checkbox" id="gg_self_big_sum" ${C.autoBigSummary ? 'checked' : ''} style="transform:scale(1.2);">
+                    自动大总结
+                </label>
+                <div style="display:flex; align-items:center; gap:8px; font-size:13px;">
+                    每 <input type="number" id="gg_self_big_floor" value="${floor}" min="50" style="width:80px; text-align:center; padding:4px; border-radius:4px;">
+                    层
+                </div>
+                <button id="gg_self_save_cfg" style="padding:12px; border:none; border-radius:6px; background:#28a745; color:#fff; font-weight:700; cursor:pointer;">💾 保存</button>
+                <hr style="border:0; border-top:1px dashed rgba(0,0,0,0.15); width:100%;">
+                <button id="gg_self_prompt_btn" class="gg-self-use-btn" style="background:#667eea;">🧠 提示词与表格结构</button>
+                <button id="gg_self_api_btn" class="gg-self-use-btn" style="background:#17a2b8;">🤖 大总结 API</button>
+                <button id="gg_self_vector_btn" class="gg-self-use-btn" style="background:#009688;">💠 向量设置</button>
+                <button id="gg_self_restore_btn" class="gg-self-use-btn" style="background:#ff9800;">🚑 恢复数据</button>
+                <div style="font-size:10px; opacity:0.6; line-height:1.5;">
+                    导出/导入仍在表格工具栏；手动大总结在工具栏的「大总结」。
+                </div>
+            </div>`;
+        pop('⚙️ 配置', h, true);
+
+        setTimeout(() => {
+            $('#gg_self_save_cfg').off('click').on('click', async function () {
+                C.enabled = $('#gg_self_enabled').is(':checked');
+                C.autoBigSummary = $('#gg_self_big_sum').is(':checked');
+                let f = parseInt($('#gg_self_big_floor').val(), 10);
+                if (!Number.isFinite(f) || f < 50) f = 100;
+                C.autoBigSummaryFloor = f;
+                applySelfUseRuntimeSettings();
+                try { localStorage.setItem(CK, JSON.stringify(C)); } catch (e) { }
+                try { m.save(false, true); } catch (e) { }
+                if (typeof saveAllSettingsToCloud === 'function') {
+                    try { await saveAllSettingsToCloud(); } catch (e) { }
+                }
+                await customAlert('配置已保存', '成功');
+            });
+            $('#gg_self_prompt_btn').on('click', () => navTo('自用提示词与表格', selfUsePromptTableUI));
+            $('#gg_self_api_btn').on('click', () => navTo('AI总结配置', shapi));
+            $('#gg_self_vector_btn').on('click', () => {
+                if (window.Gaigai.VM && typeof window.Gaigai.VM.showUI === 'function') {
+                    navTo('向量化设置', () => window.Gaigai.VM.showUI());
+                } else {
+                    customAlert('向量管理器未加载，请刷新后重试', '错误');
+                }
+            });
+            $('#gg_self_restore_btn').on('click', () => {
+                if (window.Gaigai.DebugManager && typeof window.Gaigai.DebugManager.showRescueUI === 'function') {
+                    window.Gaigai.DebugManager.showRescueUI();
+                } else {
+                    customAlert('恢复模块未加载', '错误');
+                }
+            });
+        }, 60);
+    }
+
+    function selfUsePromptTableUI() {
+        ensureSelfUseUiStyle();
+        const pm = window.Gaigai.PromptManager;
+        if (!pm) {
+            customAlert('提示词管理器未加载，请刷新后重试', '错误');
+            return;
+        }
+        const UI = window.Gaigai.ui || { tc: '#000' };
+        const profilesData = pm.getProfilesData();
+        const currentId = (profilesData && profilesData.currentProfileId) || 'default';
+        const profile = profilesData && profilesData.profiles
+            ? (profilesData.profiles['default'] || profilesData.profiles[currentId])
+            : null;
+        if (!profile || !profile.data) {
+            customAlert('未找到自用提示词配置', '错误');
+            return;
+        }
+        const esc = window.Gaigai.esc;
+        const h = `
+            <div class="g-p" style="display:flex; flex-direction:column; gap:10px; color:${UI.tc};">
+                <h4 style="margin:0;">🧠 自用提示词与表格</h4>
+                <div style="font-size:11px; opacity:0.75; line-height:1.6;">
+                    <b>填表提示词</b>要生效，请在酒馆预设里把原来那一整段替换成 <code>{{MEMORY_PROMPT}}</code>。
+                    插件只通过这个位置注入，不会额外重复发送。
+                </div>
+                <label style="font-size:12px; font-weight:600;">填表提示词（实时填表）</label>
+                <textarea id="gg_self_table_prompt" spellcheck="false" style="width:100%; height:30vh; min-height:150px; padding:8px; border-radius:6px; font-size:11px; line-height:1.5; resize:vertical; box-sizing:border-box;">${esc(profile.data.tablePrompt || '')}</textarea>
+                <label style="font-size:12px; font-weight:600;">大总结提示词</label>
+                <textarea id="gg_self_summary_prompt" spellcheck="false" style="width:100%; height:30vh; min-height:150px; padding:8px; border-radius:6px; font-size:11px; line-height:1.5; resize:vertical; box-sizing:border-box;">${esc(profile.data.summaryPromptChat || '')}</textarea>
+                <button id="gg_self_save_prompts" style="padding:12px; border:none; border-radius:6px; background:#28a745; color:#fff; font-weight:700; cursor:pointer;">💾 保存提示词</button>
+                <button id="gg_self_open_tables" style="padding:12px; border:none; border-radius:6px; background:#667eea; color:#fff; font-weight:700; cursor:pointer;">🧩 编辑表格结构</button>
+                <div style="font-size:10px; opacity:0.65; line-height:1.5;">
+                    表格结构编辑器里改完，记得点「应用到当前对话」；「设为全局默认」会让以后新聊天使用该结构。
+                </div>
+            </div>`;
+        pop('自用提示词与表格', h, true);
+
+        setTimeout(() => {
+            $('#gg_self_save_prompts').off('click').on('click', async function () {
+                const pd = pm.getProfilesData();
+                if (!pd || !pd.profiles) {
+                    await customAlert('提示词配置丢失', '错误');
+                    return;
+                }
+                const pid = pd.profiles['default'] ? 'default' : pd.currentProfileId;
+                const target = pid ? pd.profiles[pid] : null;
+                if (!target) {
+                    await customAlert('提示词配置丢失', '错误');
+                    return;
+                }
+                target.data = target.data || {};
+                target.data.tablePrompt = $('#gg_self_table_prompt').val();
+                target.data.summaryPromptChat = $('#gg_self_summary_prompt').val();
+                target.data.promptVersion = pm.PROMPT_VERSION;
+                pd.currentProfileId = pid;
+                pm.saveProfilesData(pd);
+                try {
+                    window.Gaigai.config_obj.profiles = pd;
+                    localStorage.setItem('gg_config', JSON.stringify(window.Gaigai.config_obj));
+                } catch (e) { }
+                if (typeof saveAllSettingsToCloud === 'function') {
+                    try { await saveAllSettingsToCloud(); } catch (e) { }
+                }
+                if (typeof toastr !== 'undefined') toastr.success('自用提示词已保存', '成功');
+                else await customAlert('已保存', '成功');
+            });
+            $('#gg_self_open_tables').off('click').on('click', function () {
+                ensureSelfUseUiStyle();
+                navTo('表格结构编辑器', () => window.Gaigai.PromptManager.showTableEditor());
+            });
+        }, 60);
+    }
+
     // ✅✅✅ 直接把核心变量挂到 window.Gaigai 上 (使用 Object.assign 防止覆盖子模块)
     Object.assign(window.Gaigai, {
         v: V,
         m: m,
         shw: shw,
-        shcf: shcf,  // ✅ 新增：暴露配置函数
+        shcf: selfUseConfigUI,  // ✅ 自用版极简配置
         ui: UI,
         config_obj: C,
         esc: esc,
@@ -15207,6 +15715,8 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
         goBack: goBack,  // ✅ 新增：暴露返回函数
         loadConfig: loadConfig,  // ✨ 供子模块使用
         markAsSummarized: markAsSummarized,  // ✅ 总结模块需要
+        applyBigSummaryVisibility: applyBigSummaryVisibility, // ✅ 自用版大总结后自动隐藏
+        restoreBackupDataIntoCurrentChat: restoreBackupDataIntoCurrentChat, // ✅ 自用版历史备份恢复迁移
         updateCurrentSnapshot: updateCurrentSnapshot,  // ✅ 子模块需要
         refreshTable: refreshTable,  // ✅ 子模块需要
         updateTabCount: updateTabCount,  // ✅ 子模块需要
