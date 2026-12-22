@@ -1406,7 +1406,20 @@
                     const latestData = localStorage.getItem(latestKey);
                     const newDataStr = JSON.stringify(data);
 
-                    if (latestData === newDataStr) {
+                    // [本地修复] 比较时忽略 ts：时间戳每次保存都变，不忽略的话去重永远不命中，
+                    // 每存一次就多一份 1.5MB 备份，很快撑爆 localStorage 配额。
+                    let backupSame = false;
+                    try {
+                        const a = JSON.parse(latestData);
+                        const b = JSON.parse(newDataStr);
+                        delete a.ts;
+                        delete b.ts;
+                        backupSame = JSON.stringify(a) === JSON.stringify(b);
+                    } catch (e) {
+                        backupSame = latestData === newDataStr;
+                    }
+
+                    if (backupSame) {
                         console.log('⚡ [备份去重] 数据未变动，跳过创建冗余备份');
                         // 跳过备份，直接进入云端同步
                     } else {
@@ -1429,10 +1442,10 @@
                             // 检测是否为存储空间已满错误
                             if (e.name === 'QuotaExceededError' || e.code === 22) {
                                 console.warn('⚠️ [存储空间已满] 触发紧急清理，删除所有旧备份...');
-                                // 紧急清理：删除所有本插件的旧备份
+                                // 紧急清理：只删时间戳备份（gg_data_*_<13位时间戳>），绝不删主数据 gg_data_<id>
                                 let cleanedCount = 0;
                                 Object.keys(localStorage).forEach(key => {
-                                    if (key.startsWith('gg_data_')) {
+                                    if (/^gg_data_.+_\d{13}$/.test(key)) {
                                         localStorage.removeItem(key);
                                         cleanedCount++;
                                     }
@@ -1456,7 +1469,7 @@
 
                     performSave();
 
-                    // 🧹 [常规清理] 只保留最近 15 个备份
+                    // 🧹 [常规清理] 只保留最近 1 个备份（[本地修复] 15 → 1：单份 1.5MB，15 份必然超配额）
                     try {
                         const allKeys = Object.keys(localStorage);
                         const backups = allKeys
@@ -1467,12 +1480,12 @@
                             })
                             .sort((a, b) => b.ts - a.ts); // 按时间戳降序排列
 
-                        // 删除超过15个的旧备份
-                        if (backups.length > 15) {
-                            backups.slice(15).forEach(backup => {
+                        // 删除超过1个的旧备份
+                        if (backups.length > 1) {
+                            backups.slice(1).forEach(backup => {
                                 localStorage.removeItem(backup.key);
                             });
-                            console.log(`🧹 [备份清理] 已清理 ${backups.length - 15} 个旧备份，保留最近15个`);
+                            console.log(`🧹 [备份清理] 已清理 ${backups.length - 1} 个旧备份，保留最近1个`);
                         }
                     } catch (cleanupError) {
                         console.warn('⚠️ [备份清理] 清理失败:', cleanupError);
@@ -1489,8 +1502,9 @@
                     // 紧急清理：删除所有旧备份
                     let cleanedCount = 0;
                     try {
+                        // 紧急清理：只删时间戳备份，绝不删主数据
                         Object.keys(localStorage).forEach(key => {
-                            if (key.startsWith('gg_data_')) {
+                            if (/^gg_data_.+_\d{13}$/.test(key)) {
                                 localStorage.removeItem(key);
                                 cleanedCount++;
                             }
@@ -1946,9 +1960,9 @@
             // 🧹 [新增] 主动清理过期备份，防止 localStorage 配额超限
             try {
                 const allKeys = Object.keys(localStorage);
-                const backupKeys = allKeys.filter(k => k.startsWith('gg_data_') || k.startsWith('backup_pre_'));
+                const backupKeys = allKeys.filter(k => /^gg_data_.+_\d{13}$/.test(k) || k.startsWith('backup_pre_'));
 
-                if (backupKeys.length > 15) {
+                if (backupKeys.length > 1) {
                     // 按时间戳排序，删除最旧的备份
                     const sortedBackups = backupKeys
                         .map(key => {
@@ -1961,7 +1975,7 @@
                         })
                         .sort((a, b) => a.ts - b.ts); // 升序，最旧的在前
 
-                    const toDelete = sortedBackups.slice(0, sortedBackups.length - 15);
+                    const toDelete = sortedBackups.slice(0, sortedBackups.length - 1);
                     toDelete.forEach(item => {
                         try {
                             localStorage.removeItem(item.key);
@@ -2017,7 +2031,7 @@
                     let cleanedCount = 0;
 
                     allKeys.forEach(key => {
-                        if (key.startsWith('gg_data_') || key.startsWith('backup_pre_')) {
+                        if (/^gg_data_.+_\d{13}$/.test(key) || key.startsWith('backup_pre_')) {
                             try {
                                 localStorage.removeItem(key);
                                 cleanedCount++;
