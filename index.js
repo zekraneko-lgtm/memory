@@ -2118,12 +2118,13 @@
                 }
             });
 
-            // 4. 恢复总结状态
+            // 4. 恢复总结状态（快照里的显/隐状态会随每次改动同步，这里取到的就是最新状态）
             if (snapshot.summarized) {
                 summarizedRows = JSON.parse(JSON.stringify(snapshot.summarized));
             } else {
                 summarizedRows = {};
             }
+            syncSummarizedToSnapshots();
 
             // 5. 强制锁定保存
             // 既然回档成功了，就重置编辑时间，防止死循环
@@ -2762,6 +2763,21 @@
         // ❌ 已废弃：不再保存到全局 LocalStorage
         // summarizedRows 现在通过 m.save() 中的 summarized 字段保存，绑定到角色ID
         // 这样每个角色/会话都有独立的"已总结行"状态，不会串味
+        // ✅ 同步到所有快照：显/隐是当前的界面状态，不应该被旧快照里的过期值回滚
+        syncSummarizedToSnapshots();
+    }
+
+    // 把当前显/隐状态写进所有快照，避免 restoreSnapshot 用旧状态覆盖用户刚点的显/隐
+    function syncSummarizedToSnapshots() {
+        try {
+            if (typeof snapshotHistory === 'undefined' || !snapshotHistory) return;
+            Object.values(snapshotHistory).forEach(snapshot => {
+                if (!snapshot || typeof snapshot !== 'object') return;
+                snapshot.summarized = JSON.parse(JSON.stringify(summarizedRows));
+            });
+        } catch (e) {
+            console.warn('⚠️ [显/隐状态] 同步快照失败:', e);
+        }
     }
 
     function loadSummarizedRows() {
@@ -15209,7 +15225,11 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
     // ✅ Fix: Expose summarizedRows to window.Gaigai so io_manager.js can read it during export
     Object.defineProperty(window.Gaigai, 'summarizedRows', {
         get() { return summarizedRows; },
-        set(val) { summarizedRows = val; }
+        set(val) {
+            summarizedRows = val;
+            // 其他模块（如历史存档恢复）直接赋值时，也把显/隐状态同步进快照
+            syncSummarizedToSnapshots();
+        }
     });
 
     Object.defineProperty(window.Gaigai, 'isRegenerating', {
