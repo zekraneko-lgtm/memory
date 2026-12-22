@@ -101,7 +101,8 @@
         reverseToc: false,             // 🆕 总结目录倒序显示开关
         sinkHiddenRows: false,         // 🆕 沉淀已隐藏行（绿色行沉底）
         selfUsePromptAnchorOnly: true, // ✅ 自用版：填表提示词只通过 {{MEMORY_PROMPT}} 注入
-        selfUseMigrated: false         // ✅ 一次性自用版迁移标记
+        selfUseMigrated: false,        // ✅ 一次性自用版迁移标记
+        showSrcFloor: true             // ✅ 表格行号旁显示来源楼层（仅界面）
     };
 
     // ==================== API配置对象 ====================
@@ -6111,6 +6112,11 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
             const renderRow = (ri) => {
                 const rw = s.r[ri];
                 const summarizedClass = isSummarized(ti, ri) ? ' g-summarized' : '';
+                // 来源楼层：只显示在界面行号下方，不写进列、不发给 AI
+                const sourceFloorRaw = rw && rw[ROW_SRC_FLOOR_KEY];
+                const sourceFloor = (C.showSrcFloor !== false && sourceFloorRaw !== undefined && sourceFloorRaw !== null && Number.isFinite(Number(sourceFloorRaw)))
+                    ? Math.trunc(Number(sourceFloorRaw))
+                    : null;
                 h += `<tr data-r="${ri}" data-ti="${ti}" class="g-row${summarizedClass}">`;
 
                 // ✅ 读取当前行的保存高度
@@ -6122,6 +6128,7 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
                 <div class="g-n">
                     <input type="checkbox" class="g-row-select" data-r="${ri}">
                     <div>${ri + 1}</div>
+                    ${sourceFloor !== null ? `<div class="g-src-floor" title="来源聊天楼层（0 开始）" style="font-size:8px; line-height:1.1; opacity:0.7; margin-top:-3px; white-space:nowrap;">@${sourceFloor}</div>` : ''}
                     <div class="g-row-resizer" data-ti="${ti}" data-r="${ri}" title="拖拽调整行高"></div>
                 </div>
             </td>`;
@@ -15575,6 +15582,10 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
                     每 <input type="number" id="gg_self_big_floor" value="${floor}" min="50" style="width:80px; text-align:center; padding:4px; border-radius:4px;">
                     层
                 </div>
+                <label style="display:flex; align-items:center; gap:8px; font-size:13px;">
+                    <input type="checkbox" id="gg_self_show_src" ${C.showSrcFloor !== false ? 'checked' : ''} style="transform:scale(1.2);">
+                    行号旁显示来源楼层
+                </label>
                 <button id="gg_self_save_cfg" style="padding:12px; border:none; border-radius:6px; background:#28a745; color:#fff; font-weight:700; cursor:pointer;">💾 保存</button>
                 <hr style="border:0; border-top:1px dashed rgba(0,0,0,0.15); width:100%;">
                 <button id="gg_self_prompt_btn" class="gg-self-use-btn" style="background:#667eea;">🧠 提示词与表格结构</button>
@@ -15594,6 +15605,7 @@ updateRow(1, 0, {4: "王五销毁了图纸..."})
                 let f = parseInt($('#gg_self_big_floor').val(), 10);
                 if (!Number.isFinite(f) || f < 50) f = 100;
                 C.autoBigSummaryFloor = f;
+                C.showSrcFloor = $('#gg_self_show_src').is(':checked');
                 applySelfUseRuntimeSettings();
                 try { localStorage.setItem(CK, JSON.stringify(C)); } catch (e) { }
                 try { m.save(false, true); } catch (e) { }
